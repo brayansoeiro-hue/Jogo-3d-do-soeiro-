@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jogo 3D do Soeiro</title>
+<style>
+  html, body { margin:0; padding:0; overflow:hidden; background:#241247; font-family:Arial, sans-serif; }
+  canvas { display:block; }
+  #hud { position:fixed; top:10px; left:10px; color:#fff; font-size:20px; z-index:10; text-shadow:1px 1px 3px #000; }
+  #msg { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:#fff; font-size:28px; font-weight:bold; text-shadow:2px 2px 4px #000; z-index:15; pointer-events:none; opacity:0; transition:opacity 0.2s; }
+  #controls { position:fixed; bottom:20px; width:100%; display:flex; justify-content:space-between; padding:0 20px; box-sizing:border-box; z-index:10; }
+  .ctrlBtn { width:80px; height:80px; border-radius:50%; background:rgba(255,255,255,0.2); border:2px solid #fff; color:#fff; font-size:18px; font-weight:bold; }
+  #startScreen, #gameOverScreen { position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(36,18,71,0.95); display:flex; flex-direction:column; align-items:center; justify-content:center; color:#fff; z-index:20; text-align:center; }
+  #gameOverScreen { display:none; }
+  .titleText { font-size:36px; margin-bottom:20px; }
+  .playBtn { font-size:22px; padding:14px 40px; border-radius:30px; background:#5dcaa5; color:#04342c; border:none; font-weight:bold; }
+  #livesScore { font-size:18px; }
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <div class="titleText">Jogo 3D do Soeiro</div>
+  <button class="playBtn" id="playBtn">Jogar</button>
+</div>
+
+<div id="gameOverScreen">
+  <div class="titleText">Fim de Jogo</div>
+  <div id="finalScore" style="font-size:22px; margin-bottom:20px;"></div>
+  <button class="playBtn" id="playAgainBtn">Jogar de novo</button>
+</div>
+
+<div id="hud">
+  <div id="livesScore">Vidas: 3 | Pontos: 0</div>
+</div>
+<div id="msg"></div>
+
+<div id="controls">
+  <button class="ctrlBtn" id="leftBtn">ESQ</button>
+  <button class="ctrlBtn" id="rightBtn">DIR</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>
+<script>
+let scene, camera, renderer, ball;
+let lanes = [-3, 0, 3];
+let currentLane = 1;
+let targetX = 0;
+let obstacles = [];
+let speed = 0.2;
+let score = 0;
+let lives = 3;
+let gameRunning = false;
+let spawnZ = -40;
+
+function initScene() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x241247);
+
+  camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.1, 1000);
+  camera.position.set(0, 4, 8);
+  camera.lookAt(0, 0, -5);
+
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  const light = new THREE.DirectionalLight(0xffffff, 1);
+  light.position.set(5, 10, 5);
+  scene.add(light);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+
+  const trackGeo = new THREE.PlaneGeometry(10, 200);
+  const trackMat = new THREE.MeshStandardMaterial({ color:0x3c3489 });
+  const track = new THREE.Mesh(trackGeo, trackMat);
+  track.rotation.x = -Math.PI/2;
+  track.position.z = -80;
+  scene.add(track);
+
+  for (let i=0;i<2;i++) {
+    const lineGeo = new THREE.PlaneGeometry(0.1, 200);
+    const lineMat = new THREE.MeshBasicMaterial({ color:0xffffff });
+    const line = new THREE.Mesh(lineGeo, lineMat);
+    line.rotation.x = -Math.PI/2;
+    line.position.set(i===0 ? -1.5 : 1.5, 0.01, -80);
+    scene.add(line);
+  }
+
+  const ballGeo = new THREE.SphereGeometry(0.5, 32, 32);
+  const ballMat = new THREE.MeshNormalMaterial();
+  ball = new THREE.Mesh(ballGeo, ballMat);
+  ball.position.set(0, 0.5, 5);
+  scene.add(ball);
+}
+
+function makeTextSprite(text, bgColor) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0,0,128,128);
+  ctx.fillStyle = "#000000";
+  ctx.font = "bold 60px Arial";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 64, 64);
+  const texture = new THREE.CanvasTexture(canvas);
+  return texture;
+}
+
+function spawnObstacle() {
+  const lane = lanes[Math.floor(Math.random()*3)];
+  const type = Math.random();
+  let color, label, bgColor, kind;
+
+  if (type < 0.35) {
+    bgColor = "#5dcaa5"; label = "6"; kind = "pontos6";
+  } else if (type < 0.7) {
+    bgColor = "#fac775"; label = "7"; kind = "pontos7";
+  } else {
+    bgColor = "#f09595"; label = "42"; kind = "perigo";
+  }
+
+  const geo = new THREE.BoxGeometry(1.2, 1.2, 1.2);
+  const texture = makeTextSprite(label, bgColor);
+  const mat = new THREE.MeshBasicMaterial({ map:texture });
+  const materials = [mat, mat, mat, mat, mat, mat];
+  const cube = new THREE.Mesh(geo, materials);
+  cube.position.set(lane, 0.6, spawnZ);
+  cube.userData.kind = kind;
+  scene.add(cube);
+  obstacles.push(cube);
+}
+
+function showMessage(text) {
+  const msg = document.getElementById("msg");
+  msg.textContent = text;
+  msg.style.opacity = 1;
+  setTimeout(() => { msg.style.opacity = 0; }, 1000);
+}
+
+function updateHUD() {
+  document.getElementById("livesScore").textContent = "Vidas: " + lives + " | Pontos: " + score;
+}
+
+function moveLeft() {
+  if (currentLane > 0) currentLane--;
+  targetX = lanes[currentLane];
+}
+
+function moveRight() {
+  if (currentLane < 2) currentLane++;
+  targetX = lanes[currentLane];
+}
+
+let touchStartX = 0;
+renderer_touch_setup: {
+}
+
+function setupControls() {
+  document.getElementById("leftBtn").addEventListener("click", moveLeft);
+  document.getElementById("rightBtn").addEventListener("click", moveRight);
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") moveLeft();
+    if (e.key === "ArrowRight") moveRight();
+  });
+
+  document.addEventListener("touchstart", (e) => {
+    touchStartX = e.touches[0].clientX;
+  });
+
+  document.addEventListener("touchend", (e) => {
+    const touchEndX = e.changedTouches[0].clientX;
+    const diff = touchEndX - touchStartX;
+    if (diff > 50) moveRight();
+    else if (diff < -50) moveLeft();
+  });
+}
+
+function resetGame() {
+  for (const o of obstacles) scene.remove(o);
+  obstacles = [];
+  score = 0;
+  lives = 3;
+  speed = 0.2;
+  currentLane = 1;
+  targetX = 0;
+  ball.position.set(0, 0.5, 5);
+  updateHUD();
+}
+
+function endGame() {
+  gameRunning = false;
+  document.getElementById("finalScore").textContent = "Pontuacao final: " + score;
+  document.getElementById("gameOverScreen").style.display = "flex";
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  if (gameRunning) {
+    ball.position.x += (targetX - ball.position.x) * 0.2;
+    ball.rotation.x -= speed * 0.5;
+
+    if (Math.random() < 0.02 + speed*0.01) {
+      spawnObstacle();
+    }
+
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const o = obstacles[i];
+      o.position.z += speed;
+      o.rotation.y += 0.02;
+
+      if (o.position.z > 6 && !o.userData.passed) {
+        o.userData.passed = true;
+      }
+
+      const dx = Math.abs(o.position.x - ball.position.x);
+      const dz = Math.abs(o.position.z - ball.position.z);
+
+      if (dx < 0.9 && dz < 0.9 && !o.userData.hit) {
+        o.userData.hit = true;
+        if (o.userData.kind === "pontos6") {
+          score += 6;
+          showMessage("+6 pontos!");
+        } else if (o.userData.kind === "pontos7") {
+          score += 7;
+          showMessage("+7 pontos!");
+        } else if (o.userData.kind === "perigo") {
+          lives--;
+          showMessage("A RESPOSTA DE TUDO!");
+          if (lives <= 0) {
+            updateHUD();
+            endGame();
+          }
+        }
+        speed += 0.01;
+        updateHUD();
+      }
+
+      if (o.position.z > 10) {
+        scene.remove(o);
+        obstacles.splice(i, 1);
+      }
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+document.getElementById("playBtn").addEventListener("click", () => {
+  document.getElementById("startScreen").style.display = "none";
+  resetGame();
+  gameRunning = true;
+});
+
+document.getElementById("playAgainBtn").addEventListener("click", () => {
+  document.getElementById("gameOverScreen").style.display = "none";
+  resetGame();
+  gameRunning = true;
+});
+
+initScene();
+setupControls();
+animate();
+<\/script>
+</body>
+</html>
