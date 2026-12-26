@@ -1,1 +1,79 @@
-<!DOCTYPE html>\n<html lang="pt-BR">\n<head>\n<meta charset="UTF-8">\n<title>Jogo 3D do Soeiro</title>\n<style>\n  html, body { margin:0; padding:0; overflow:hidden; background:#000; }\n  #gameCanvas { display:block; }\n  #startScreen, #gameOverScreen {\n    position:absolute; top:0; left:0; width:100%; height:100%;\n    display:flex; flex-direction:column; align-items:center; justify-content:center;\n    background:rgba(0,0,0,0.85); color:#fff; font-family:sans-serif; z-index:10;\n  }\n  #gameOverScreen { display:none; }\n  button.gameBtn {\n    padding:14px 28px; font-size:20px; margin-top:20px; cursor:pointer;\n    background:#5dcaa5; border:none; border-radius:8px; color:#04342c; font-weight:bold;\n  }\n  #hud {\n    position:absolute; top:10px; left:10px; color:#fff; font-family:sans-serif;\n    font-size:20px; z-index:5; text-shadow:1px 1px 2px #000;\n  }\n  #touchControls {\n    position:absolute; bottom:20px; width:100%; display:flex; justify-content:space-between;\n    padding:0 20px; box-sizing:border-box; z-index:5;\n  }\n  .touchBtn {\n    width:80px; height:80px; border-radius:50%; background:rgba(255,255,255,0.3);\n    color:#fff; font-size:18px; display:flex; align-items:center; justify-content:center;\n    font-family:sans-serif; user-select:none;\n  }\n  #answerMsg {\n    position:absolute; top:40%; left:0; width:100%; text-align:center; color:#fac775;\n    font-family:sans-serif; font-size:36px; font-weight:bold; text-shadow:2px 2px 4px #000;\n    display:none; z-index:6;\n  }\n</style>\n</head>\n<body>\n<canvas id="gameCanvas"></canvas>\n<div id="hud">Pontos: <span id="score">0</span> | Vidas: <span id="lives">3</span></div>\n<div id="answerMsg">A RESPOSTA DE TUDO!</div>\n<div id="touchControls">\n  <div class="touchBtn" id="btnLeft">ESQ</div>\n  <div class="touchBtn" id="btnRight">DIR</div>\n</div>\n<div id="startScreen">\n  <h1>Jogo 3D do Soeiro</h1>\n  <button class="gameBtn" id="playBtn">Jogar</button>\n</div>\n<div id="gameOverScreen">\n  <h1>Fim de Jogo</h1>\n  <p>Pontos finais: <span id="finalScore">0</span></p>\n  <button class="gameBtn" id="replayBtn">Jogar de novo</button>\n</div>\n<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>\n<script>\n(function(){\n  var scene, camera, renderer, ball, lane = 0;\n  var lanes = [-2, 0, 2];\n  var cubes = [];\n  var score = 0, lives = 3;\n  var gameRunning = false;\n  var speed = 0.25;\n\n  function makeNumberTexture(num, bg, fg){\n    var c = document.createElement("canvas");\n    c.width = 128; c.height = 128;\n    var ctx = c.getContext("2d");\n    ctx.fillStyle = bg;\n    ctx.fillRect(0,0,128,128);\n    ctx.fillStyle = fg;\n    ctx.font = "bold 64px sans-serif";\n    ctx.textAlign = "center";\n    ctx.textBaseline = "middle";\n    ctx.fillText(String(num), 64, 68);\n    return new THREE.CanvasTexture(c);\n  }\n\n  function initScene(){\n    scene = new THREE.Scene();\n    scene.background = new THREE.Color(0x87ceeb);\n    camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);\n    camera.position.set(0, 3, 6);\n    camera.lookAt(0,0,-10);\n\n    renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("gameCanvas"), antialias:true });\n    renderer.setSize(window.innerWidth, window.innerHeight);\n\n    var light = new THREE.HemisphereLight(0xffffff, 0x444444, 1);\n    scene.add(light);\n\n    var trackGeo = new THREE.PlaneGeometry(8, 400);\n    var trackMat = new THREE.MeshBasicMaterial({ color: 0x333333 });\n    var track = new THREE.Mesh(trackGeo, trackMat);\n    track.rotation.x = -Math.PI/2;\n    track.position.z = -190;\n    scene.add(track);\n\n    var ballGeo = new THREE.SphereGeometry(0.4, 16, 16);\n    var ballMat = new THREE.MeshNormalMaterial();\n    ball = new THREE.Mesh(ballGeo, ballMat);\n    ball.position.set(0, 0.4, 0);\n    scene.add(ball);\n\n    spawnCubes();\n  }\n\n  function randomNumberForCube(){\n    var r = Math.random();\n    if (r < 0.12) return 6;\n    if (r < 0.26) return 7;\n    return 42;\n  }\n\n  function colorsForNumber(n){\n    if (n === 6) return { bg: "#5dcaa5", fg: "#04342c" };\n    if (n === 7) return { bg: "#fac775", fg: "#412402" };\n    return { bg: "#f09595", fg: "#501313" };\n  }\n\n  function spawnCubes(){\n    for (var i = 0; i < 20; i++){\n      var num = randomNumberForCube();\n      var colors = colorsForNumber(num);\n      var tex = makeNumberTexture(num, colors.bg, colors.fg);\n      var geo = new THREE.BoxGeometry(1,1,1);\n      var mat = new THREE.MeshBasicMaterial({ map: tex });\n      var cube = new THREE.Mesh(geo, mat);\n      var laneIndex = Math.floor(Math.random()*3);\n      cube.position.set(lanes[laneIndex], 0.5, -10 - i*15);\n      cube.userData.number = num;\n      scene.add(cube);\n      cubes.push(cube);\n    }\n  }\n\n  function resetGame(){\n    score = 0; lives = 3; lane = 0; speed = 0.25;\n    document.getElementById("score").textContent = score;\n    document.getElementById("lives").textContent = lives;\n    cubes.forEach(function(c){ scene.remove(c); });\n    cubes = [];\n    ball.position.set(0, 0.4, 0);\n    spawnCubes();\n  }\n\n  function showAnswerMessage(){\n    var msg = document.getElementById("answerMsg");\n    msg.style.display = "block";\n    setTimeout(function(){ msg.style.display = "none"; }, 1200);\n  }\n\n  function updateHUD(){\n    document.getElementById("score").textContent = score;\n    document.getElementById("lives").textContent = lives;\n  }\n\n  function checkCollisions(){\n    for (var i = cubes.length - 1; i >= 0; i--){\n      var cube = cubes[i];\n      cube.position.z += speed;\n      if (cube.position.z > camera.position.z + 2){\n        scene.remove(cube);\n        cubes.splice(i,1);\n        continue;\n      }\n      if (Math.abs(cube.position.z - ball.position.z) < 0.6 && Math.abs(cube.position.x - ball.position.x) < 0.7){\n        var num = cube.userData.number;\n        scene.remove(cube);\n        cubes.splice(i,1);\n        if (num === 42){\n          score += 10;\n          showAnswerMessage();\n        } else {\n          lives -= 1;\n          if (lives <= 0){\n            endGame();\n            return;\n          }\n        }\n        updateHUD();\n      }\n    }\n    if (cubes.length < 10) spawnCubes();\n  }\n\n  function animate(){\n    if (!gameRunning) return;\n    requestAnimationFrame(animate);\n    ball.position.x += (lanes[lane] - ball.position.x) * 0.2;\n    checkCollisions();\n    renderer.render(scene, camera);\n  }\n\n  function startGame(){\n    document.getElementById("startScreen").style.display = "none";\n    document.getElementById("gameOverScreen").style.display = "none";\n    resetGame();\n    gameRunning = true;\n    animate();\n  }\n\n  function endGame(){\n    gameRunning = false;\n    document.getElementById("finalScore").textContent = score;\n    document.getElementById("gameOverScreen").style.display = "flex";\n  }\n\n  function moveLeft(){ if (lane > 0) lane -= 1; }\n  function moveRight(){ if (lane < 2) lane += 1; }\n\n  window.addEventListener("keydown", function(e){\n    if (e.key === "ArrowLeft") moveLeft();\n    if (e.key === "ArrowRight") moveRight();\n  });\n\n  document.getElementById("btnLeft").addEventListener("click", moveLeft);\n  document.getElementById("btnRight").addEventListener("click", moveRight);\n\n  var touchStartX = null;\n  window.addEventListener("touchstart", function(e){\n    touchStartX = e.touches[0].clientX;\n  });\n  window.addEventListener("touchend", function(e){\n    if (touchStartX === null) return;\n    var touchEndX = e.changedTouches[0].clientX;\n    var diff = touchEndX - touchStartX;\n    if (diff > 30) moveRight();\n    else if (diff < -30) moveLeft();\n    touchStartX = null;\n  });\n\n  window.addEventListener("resize", function(){\n    camera.aspect = window.innerWidth/window.innerHeight;\n    camera.updateProjectionMatrix();\n    renderer.setSize(window.innerWidth, window.innerHeight);\n  });\n\n  document.getElementById("playBtn").addEventListener("click", startGame);\n  document.getElementById("replayBtn").addEventListener("click", startGame);\n\n  initScene();\n  renderer.render(scene, camera);\n})();\n</script>\n</body>\n</html>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Jogo 3D do Soeiro</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#241247;font-family:sans-serif;color:#fff;touch-action:none;user-select:none}
+canvas{display:block}
+#hud{position:fixed;top:12px;left:14px;right:14px;display:flex;justify-content:space-between;font-size:18px;font-weight:bold}
+#msg{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(36,18,71,.9);text-align:center;padding:24px}
+button{font:bold 18px sans-serif;border:0;border-radius:14px;background:#ffd23f;color:#241247;padding:14px 28px}
+#ctl{position:fixed;left:14px;right:14px;bottom:24px;display:flex;justify-content:space-between}
+#msg{z-index:2}
+#flash{position:fixed;top:35%;width:100%;text-align:center;font-size:26px;font-weight:bold;color:#ff5d73;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="hud"><span id="pts">Pontos: 0</span><span id="vid">❤️❤️❤️</span></div>
+<div id="flash">A RESPOSTA DE TUDO!</div>
+<div id="ctl"><button id="l">⬅</button><button id="r">➡</button></div>
+<div id="msg"><h1 id="tit">Jogo 3D do Soeiro</h1><p id="txt">Pegue os 6 e 7. Fuja do 42.</p><button id="go">Jogar</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('txt').textContent='O 3D não carregou. Recarregue a página.';$('go').hidden=true;}
+else{
+const ren=new THREE.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.prepend(ren.domElement);
+const sc=new THREE.Scene();
+sc.background=new THREE.Color(0x241247);
+const cam=new THREE.PerspectiveCamera(70,1,.1,100);
+cam.position.set(0,4.5,7);cam.lookAt(0,0,-6);
+function fit(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();}
+addEventListener('resize',fit);fit();
+function box(w,h,d,c,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshBasicMaterial({color:c}));m.position.set(x,y,z);sc.add(m);}
+box(6.6,.2,120,0x4b2a86,0,-.1,-50);
+[-3.3,-1.1,1.1,3.3].forEach(x=>box(.1,.1,120,0x38e8c6,x,.05,-50));
+const bola=new THREE.Mesh(new THREE.SphereGeometry(.6,24,24),new THREE.MeshNormalMaterial());
+bola.position.y=.6;sc.add(bola);
+function placa(t,bg,fg){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,128,128);g.fillStyle=fg;g.font='bold 80px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(t,64,68);return new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c)});}
+const mats={6:placa('6','#38e8c6','#241247'),7:placa('7','#ffd23f','#241247'),42:placa('42','#ff3355','#fff')};
+const cubo=new THREE.BoxGeometry(1.3,1.3,1.3);
+let itens=[],faixa=1,pts=0,vidas=3,vel=12,dist=0,on=false,antes=0;
+function novo(){const v=Math.random()<.35?42:(Math.random()<.5?6:7);const m=new THREE.Mesh(cubo,mats[v]);m.position.set((Math.floor(Math.random()*3)-1)*2.2,.75,-45);m.userData.v=v;sc.add(m);itens.push(m);}
+function hud(){$('pts').textContent='Pontos: '+pts;$('vid').textContent='❤️'.repeat(Math.max(vidas,0));}
+function mudar(d){faixa=Math.max(0,Math.min(2,faixa+d));}
+$('l').onclick=()=>mudar(-1);$('r').onclick=()=>mudar(1);
+let x0=null;
+ren.domElement.addEventListener('pointerdown',e=>x0=e.clientX);
+addEventListener('pointerup',e=>{if(x0!==null&&Math.abs(e.clientX-x0)>30)mudar(e.clientX>x0?1:-1);x0=null;});
+$('go').onclick=()=>{itens.forEach(m=>sc.remove(m));itens=[];faixa=1;pts=0;vidas=3;vel=12;dist=0;on=true;hud();$('msg').style.display='none';};
+function loop(t){
+requestAnimationFrame(loop);
+const dt=Math.min((t-antes)/1000||0,.05);antes=t;
+if(on){
+vel+=dt*.35;dist+=vel*dt;
+if(dist>9){dist=0;novo();}
+bola.position.x+=((faixa-1)*2.2-bola.position.x)*Math.min(dt*14,1);
+for(let i=itens.length-1;i>=0;i--){
+const m=itens[i];m.position.z+=vel*dt;
+const bateu=Math.abs(m.position.z)<.9&&Math.abs(m.position.x-bola.position.x)<1;
+if(bateu){
+const v=m.userData.v;
+if(v===42){vidas--;$('flash').style.opacity=1;setTimeout(()=>$('flash').style.opacity=0,700);}else pts+=v;
+hud();
+}
+if(bateu||m.position.z>8){sc.remove(m);itens.splice(i,1);}
+}
+if(vidas<=0){on=false;$('tit').textContent='Game over';$('txt').textContent='Você fez '+pts+' pontos.';$('go').textContent='Jogar de novo';$('msg').style.display='flex';}
+}
+ren.render(sc,cam);
+}
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
